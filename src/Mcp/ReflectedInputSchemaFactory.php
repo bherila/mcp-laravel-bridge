@@ -3,9 +3,9 @@
 namespace Bherila\McpLaravelBridge\Mcp;
 
 use Closure;
-use Mcp\Capability\Discovery\DocBlockParser;
-use Mcp\Capability\Discovery\HandlerResolver;
-use Mcp\Capability\Discovery\SchemaGenerator;
+use Mcp\Server\Capability\Discovery\DocBlockParser;
+use Mcp\Server\Capability\Discovery\HandlerResolver;
+use Mcp\Server\Capability\Discovery\SchemaGenerator;
 use Psr\Log\NullLogger;
 
 final class ReflectedInputSchemaFactory

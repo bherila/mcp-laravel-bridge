@@ -3,7 +3,7 @@
 namespace Bherila\McpLaravelBridge\Mcp;
 
 use Bherila\McpLaravelBridge\Schema\SchemaTraversal;
-use Mcp\Exception\InvalidArgumentException;
+use Mcp\Schema\Exception\InvalidArgumentException;
 use Mcp\Schema\Icon;
 use Mcp\Schema\Tool;
 use Mcp\Schema\ToolAnnotations;

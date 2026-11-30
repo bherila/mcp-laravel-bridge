@@ -10,8 +10,8 @@ use Bherila\McpLaravelBridge\Http\StreamableHttpResponder;
 use Bherila\McpLaravelBridge\Testing\McpHttpConformanceAssertions;
 use Bherila\McpLaravelBridge\Testing\SyntheticMcpServerFactory;
 use Illuminate\Http\Request;
-use Mcp\Schema\Enum\ProtocolVersion;
-use Mcp\Server;
+use Mcp\Server\Server;
+use Mcp\Server\Session\InMemorySessionStore;
 use Mcp\Server\Transport\Http\Middleware\ProtocolVersionMiddleware;
 use Orchestra\Testbench\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -45,8 +45,9 @@ final class McpHttpEndpointTest extends TestCase
         self::assertSame(200, $initialization->getStatusCode());
         self::assertPrivateMcpResponse($initialization);
         self::assertAllowedMcpOrigin($initialization, 'https://client.example');
-        $session = $initialization->headers->get('Mcp-Session-Id');
-        self::assertIsString($session);
+        // Without Builder::setSession(), SDK 0.10 serves handshake-era clients without a session.
+        self::assertNull($initialization->headers->get('Mcp-Session-Id'));
+        $session = null;
 
         $tools = $endpoint->run(
             $this->request(['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/list', 'params' => []], $session, $protocol),
@@ -96,15 +97,108 @@ final class McpHttpEndpointTest extends TestCase
     {
         $profile = SdkMiddlewareProfile::forHardenedLaravelEdge();
 
-        if (defined(ProtocolVersion::class.'::V2026_07_28')) {
-            self::assertCount(1, $profile);
-            self::assertInstanceOf(PrevalidatedRequestMiddleware::class, $profile[0]);
-
-            return;
-        }
-
         self::assertCount(1, $profile);
-        self::assertInstanceOf(ProtocolVersionMiddleware::class, $profile[0]);
+        self::assertInstanceOf(PrevalidatedRequestMiddleware::class, $profile[0]);
+        self::assertNotInstanceOf(ProtocolVersionMiddleware::class, $profile[0]);
+    }
+
+    public function test_a_session_serves_only_the_principal_that_opened_it(): void
+    {
+        $endpoint = new McpHttpEndpoint(new StreamableHttpResponder);
+        $policy = new McpHttpPolicy(['https://client.example'], ['mcp.example']);
+        $server = SyntheticMcpServerFactory::make(sessions: new InMemorySessionStore);
+
+        $initialization = $endpoint->run($this->initialize(), $server, $policy, 'principal-a');
+        self::assertSame(200, $initialization->getStatusCode());
+        $session = $initialization->headers->get('Mcp-Session-Id');
+        self::assertIsString($session);
+        $list = ['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/list', 'params' => []];
+
+        $owner = $endpoint->run($this->request($list, $session), $server, $policy, static fn (Request $request): string => 'principal-a');
+        self::assertSame(200, $owner->getStatusCode());
+        self::assertSame('bridge.ping', json_decode((string) $owner->getContent(), true, flags: JSON_THROW_ON_ERROR)['result']['tools'][0]['name']);
+
+        foreach (['principal-b', null] as $other) {
+            $refused = $endpoint->run($this->request($list, $session), $server, $policy, $other);
+            self::assertSame(404, $refused->getStatusCode(), 'A session must not serve another principal.');
+            self::assertPrivateMcpResponse($refused);
+            self::assertStringNotContainsString('bridge.ping', (string) $refused->getContent());
+        }
+    }
+
+    public function test_an_empty_principal_is_refused_before_dispatch(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        (new StreamableHttpResponder)->run($this->initialize(), SyntheticMcpServerFactory::make(), null, 65_536, '');
+    }
+
+    #[DataProvider('batchBodyProvider')]
+    public function test_a_json_rpc_batch_is_refused_at_the_edge_before_the_server_is_constructed(string $body): void
+    {
+        $constructed = false;
+        $called = false;
+        $request = $this->request([]);
+        $request = Request::create('/mcp', 'POST', server: $request->server->all(), content: $body);
+
+        $response = (new McpHttpEndpoint(new StreamableHttpResponder))->run(
+            $request,
+            static function () use (&$constructed, &$called): Server {
+                $constructed = true;
+
+                return SyntheticMcpServerFactory::make(static function () use (&$called): array {
+                    $called = true;
+
+                    return ['ok' => true];
+                });
+            },
+            new McpHttpPolicy(['https://client.example'], ['mcp.example']),
+        );
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertPrivateMcpResponse($response);
+        self::assertAllowedMcpOrigin($response, 'https://client.example');
+        self::assertSame(
+            ['jsonrpc' => '2.0', 'error' => ['code' => -32600, 'message' => 'JSON-RPC batches are not supported.'], 'id' => null],
+            json_decode((string) $response->getContent(), true, flags: JSON_THROW_ON_ERROR),
+        );
+        self::assertFalse($constructed);
+        self::assertFalse($called);
+    }
+
+    /** The SDK's own refusal, for an application that runs the responder without the edge middleware. */
+    #[DataProvider('batchBodyProvider')]
+    public function test_the_sdk_itself_refuses_a_json_rpc_batch_without_running_it(string $body): void
+    {
+        $called = false;
+        $server = SyntheticMcpServerFactory::make(static function () use (&$called): array {
+            $called = true;
+
+            return ['ok' => true];
+        });
+        $request = Request::create('/mcp', 'POST', server: $this->request([])->server->all(), content: $body);
+
+        $response = (new StreamableHttpResponder)->run($request, $server, SdkMiddlewareProfile::forHardenedLaravelEdge(), 65_536);
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame(-32600, json_decode((string) $response->getContent(), true, flags: JSON_THROW_ON_ERROR)['error']['code']);
+        self::assertFalse($called);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function batchBodyProvider(): iterable
+    {
+        $call = ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'bridge.ping', 'arguments' => (object) []]];
+        $initialize = ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize', 'params' => [
+            'protocolVersion' => '2025-03-26',
+            'capabilities' => (object) [],
+            'clientInfo' => ['name' => 'consumer-test', 'version' => '1.0.0'],
+        ]];
+
+        yield 'tools/call batch' => [json_encode([$call], JSON_THROW_ON_ERROR)];
+        yield 'batch behind whitespace' => ["\n\t ".json_encode([$call, $call], JSON_THROW_ON_ERROR)];
+        yield 'initialize batch' => [json_encode([$initialize], JSON_THROW_ON_ERROR)];
+        yield 'empty batch' => ['[]'];
     }
 
     public function test_unsupported_handshake_protocol_is_rejected(): void
@@ -150,6 +244,20 @@ final class McpHttpEndpointTest extends TestCase
 
         self::assertSame(204, $response->getStatusCode());
         self::assertFalse($called);
+    }
+
+    private function initialize(): Request
+    {
+        return $this->request([
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'initialize',
+            'params' => [
+                'protocolVersion' => '2025-11-25',
+                'capabilities' => (object) [],
+                'clientInfo' => ['name' => 'consumer-test', 'version' => '1.0.0'],
+            ],
+        ]);
     }
 
     /** @param array<string, mixed> $message */

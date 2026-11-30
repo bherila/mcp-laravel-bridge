@@ -3,7 +3,7 @@
 namespace Bherila\McpLaravelBridge\Mcp;
 
 use Bherila\McpLaravelBridge\Schema\SchemaTraversal;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 

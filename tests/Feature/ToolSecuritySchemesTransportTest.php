@@ -5,11 +5,10 @@ namespace Bherila\McpLaravelBridge\Tests\Feature;
 use Bherila\McpLaravelBridge\Http\StreamableHttpResponder;
 use Bherila\McpLaravelBridge\Mcp\ToolWithSecuritySchemes;
 use Illuminate\Http\Request;
-use Mcp\Capability\Registry;
-use Mcp\Schema\Enum\ProtocolVersion;
+use Mcp\Server\Capability\Registry;
 use Mcp\Schema\ServerCapabilities;
 use Mcp\Schema\ToolAnnotations;
-use Mcp\Server;
+use Mcp\Server\Server;
 use Orchestra\Testbench\TestCase;
 
 final class ToolSecuritySchemesTransportTest extends TestCase
@@ -45,15 +44,15 @@ final class ToolSecuritySchemesTransportTest extends TestCase
             ],
         ]);
         self::assertSame(200, $initialization->getStatusCode());
-        $sessionId = $initialization->headers->get('Mcp-Session-Id');
-        self::assertIsString($sessionId);
+        // Without Builder::setSession(), SDK 0.10 serves handshake-era clients without a session.
+        self::assertNull($initialization->headers->get('Mcp-Session-Id'));
 
         $tools = $this->send($server, [
             'jsonrpc' => '2.0',
             'id' => 2,
             'method' => 'tools/list',
             'params' => [],
-        ], $sessionId);
+        ]);
         self::assertSame(200, $tools->getStatusCode());
 
         /** @var array<string, mixed> $payload */
@@ -64,10 +63,6 @@ final class ToolSecuritySchemesTransportTest extends TestCase
 
     public function test_secure_default_transport_serves_the_modern_protocol_era(): void
     {
-        if (! defined(ProtocolVersion::class.'::V2026_07_28')) {
-            self::markTestSkipped('The modern protocol era requires mcp/sdk 0.8 or newer.');
-        }
-
         $schemes = [['type' => 'oauth2', 'scopes' => ['mcp:use', 'things:read']]];
         $registry = new Registry;
         $registry->registerTool(new ToolWithSecuritySchemes(

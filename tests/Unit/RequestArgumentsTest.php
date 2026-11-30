@@ -33,6 +33,24 @@ final class RequestArgumentsTest extends TestCase
         self::assertInstanceOf(\stdClass::class, $arguments->nextValidationArguments($call->arguments)['metadata']);
     }
 
+    public function test_a_json_rpc_batch_yields_no_call_arguments(): void
+    {
+        $call = [
+            'jsonrpc' => '2.0',
+            'id' => 7,
+            'method' => 'tools/call',
+            'params' => ['name' => 'things.update', 'arguments' => ['clearable' => null]],
+        ];
+        $arguments = new RequestArguments(Request::create('/api/v1/mcp', 'POST', content: json_encode([$call], JSON_THROW_ON_ERROR)));
+        $context = new RequestContext(
+            $this->createStub(SessionInterface::class),
+            (new CallToolRequest('things.update', ['clearable' => null]))->withId(7),
+        );
+
+        self::assertFalse($arguments->has($context, 'clearable'));
+        self::assertSame('fallback', $arguments->value($context, 'clearable', 'fallback'));
+    }
+
     public function test_malformed_json_is_ignored_safely(): void
     {
         $arguments = new RequestArguments(Request::create('/api/v1/mcp', 'POST', content: '{broken'));

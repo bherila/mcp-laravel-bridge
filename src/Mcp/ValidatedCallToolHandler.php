@@ -2,8 +2,8 @@
 
 namespace Bherila\McpLaravelBridge\Mcp;
 
-use Mcp\Capability\Discovery\SchemaValidator;
-use Mcp\Capability\RegistryInterface;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\RegistryInterface;
 use Mcp\Schema\Content\TextContent;
 use Mcp\Schema\JsonRpc\Error;
 use Mcp\Schema\JsonRpc\Request;
@@ -41,14 +41,15 @@ final readonly class ValidatedCallToolHandler implements RequestHandlerInterface
             return $response;
         }
         $result = $response->result;
-        // SDK 0.9 can also answer with an InputRequiredResult, which is not tool output.
+        // The SDK can also answer with an InputRequiredResult, which is not tool output.
         if (! $result instanceof CallToolResult) {
             return $response;
         }
         if ($this->isSdkOutputRejection($result, $request->name)) {
             return $this->refuse($request, ['output-schema']);
         }
-        if ($result->isError || $result->structuredContent === null) {
+        // A present null is structured output too (SDK 0.10); only an absent one is skipped.
+        if ($result->isError || ! $result->hasStructuredContent()) {
             return $response;
         }
 
@@ -70,7 +71,7 @@ final readonly class ValidatedCallToolHandler implements RequestHandlerInterface
     }
 
     /**
-     * SDK 0.9 validates output before this handler sees it, and answers a mismatch with
+     * The SDK validates output before this handler sees it, and answers a mismatch with
      * an error result that tells the client which properties failed and how. Only the
      * text identifies that result, so a test pins it against the SDK this package allows.
      */
