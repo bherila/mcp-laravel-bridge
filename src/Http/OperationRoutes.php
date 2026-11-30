@@ -64,7 +64,8 @@ final class OperationRoutes
     public static function macro(): void
     {
         if (! Route::hasMacro('operation')) {
-            Route::macro('operation', static fn (string $operationId, array|string|Closure $action): RoutingRoute => OperationRoutes::register(
+            // Not static: early Laravel 12 releases bind every macro closure to the router.
+            Route::macro('operation', fn (string $operationId, array|string|Closure $action): RoutingRoute => OperationRoutes::register(
                 app(OperationRegistry::class),
                 $operationId,
                 $action,

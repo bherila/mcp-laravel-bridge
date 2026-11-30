@@ -2,17 +2,22 @@
 
 namespace Bherila\McpLaravelBridge\Testing;
 
-use Mcp\Capability\Registry;
+use Mcp\Server\Capability\Registry;
 use Mcp\Schema\ServerCapabilities;
 use Mcp\Schema\Tool;
 use Mcp\Schema\ToolAnnotations;
-use Mcp\Server;
+use Mcp\Server\Server;
+use Mcp\Server\Session\SessionStoreInterface;
 
 /** Small domain-free fixture for consumer transport conformance tests. */
 final class SyntheticMcpServerFactory
 {
-    /** @param callable(): array{ok: bool} $applicationService */
-    public static function make(?callable $applicationService = null): Server
+    /**
+     * @param callable(): array{ok: bool} $applicationService
+     * @param SessionStoreInterface|null $sessions keeps handshake-era protocol sessions; without one,
+     *                                             SDK 0.10 serves those clients without a session
+     */
+    public static function make(?callable $applicationService = null, ?SessionStoreInterface $sessions = null): Server
     {
         $registry = new Registry;
         $registry->registerTool(new Tool(
@@ -33,10 +38,14 @@ final class SyntheticMcpServerFactory
             ],
         ), $applicationService ?? static fn (): array => ['ok' => true]);
 
-        return Server::builder()
+        $builder = Server::builder()
             ->setServerInfo('MCP Laravel Bridge conformance fixture', '1.0.0')
             ->setRegistry($registry)
-            ->setCapabilities(new ServerCapabilities(tools: true))
-            ->build();
+            ->setCapabilities(new ServerCapabilities(tools: true));
+        if ($sessions !== null) {
+            $builder->setSession($sessions);
+        }
+
+        return $builder->build();
     }
 }

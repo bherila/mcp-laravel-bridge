@@ -3,7 +3,7 @@
 namespace Bherila\McpLaravelBridge\Tests\Unit;
 
 use Bherila\McpLaravelBridge\Mcp\ToolWithSecuritySchemes;
-use Mcp\Exception\InvalidArgumentException;
+use Mcp\Schema\Exception\InvalidArgumentException;
 use Mcp\Schema\ToolAnnotations;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

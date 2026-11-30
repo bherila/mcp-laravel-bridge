@@ -48,6 +48,16 @@ final readonly class McpHttpSecurityMiddleware
             return $this->secure($this->preflight(), $origin, true);
         }
 
+        if ($request->isMethod('POST') && self::isBatch($request->getContent())) {
+            // MCP dropped JSON-RPC batching and mcp/sdk 0.10 refuses it on every protocol
+            // revision. Refuse it here, the same way, before the server is constructed.
+            return $this->secure(new JsonResponse([
+                'jsonrpc' => '2.0',
+                'error' => ['code' => -32600, 'message' => 'JSON-RPC batches are not supported.'],
+                'id' => null,
+            ], 400), $origin);
+        }
+
         try {
             $response = $next($request);
         } catch (Throwable $exception) {
@@ -103,6 +113,11 @@ final readonly class McpHttpSecurityMiddleware
         }
 
         return null;
+    }
+
+    private static function isBatch(string $body): bool
+    {
+        return str_starts_with(ltrim($body, " \t\n\r"), '[');
     }
 
     private function origin(Request $request): ?string

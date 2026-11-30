@@ -152,7 +152,7 @@ class InternalAgentApiTransport implements AgentApiTransport
     private function bindRequest(Request $request): void
     {
         $this->application->instance('request', $request);
-        RequestFacade::clearResolvedInstance();
+        RequestFacade::clearResolvedInstance('request');
     }
 
     /** @return array<string, mixed>|null */

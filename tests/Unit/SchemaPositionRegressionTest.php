@@ -13,7 +13,7 @@ use Bherila\McpLaravelBridge\OpenApi\OpenApiSettings;
 use Bherila\McpLaravelBridge\OpenApi\SchemaCatalog;
 use Bherila\McpLaravelBridge\Tests\Unit\Capabilities\Fixtures;
 use InvalidArgumentException;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use Opis\JsonSchema\Validator;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;

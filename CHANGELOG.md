@@ -1,6 +1,37 @@
 # Changelog
 
-## 0.6.0 - Unreleased
+## 0.7.0 - 2026-11-30
+
+Requires `mcp/sdk ^0.10.0` and drops SDK 0.7 and 0.9. This is a minor release:
+an application must adopt the bridge and the SDK together, and one still on SDK
+0.7 or 0.9 stays on 0.6. See "Upgrading to 0.7" in the README.
+
+- Use the SDK's split namespaces (`Mcp\Server\Server`, `Mcp\Server\Capability\*`,
+  `Mcp\Server\Exception\*`, `Mcp\Schema\*`). Public signatures that took or
+  returned `Mcp\Server` now name `Mcp\Server\Server`.
+- **JSON-RPC batches are refused.** `McpHttpSecurityMiddleware` answers a POST
+  whose body is a JSON array with HTTP 400 and a JSON-RPC `-32600` error before
+  the server is constructed, matching the SDK, which refuses batches on every
+  revision. `RequestArguments` reads no arguments from a batch.
+- `McpHttpEndpoint::run()` and `StreamableHttpResponder::run()` take an optional
+  `principal` (a string, or for the endpoint a closure run only for an accepted
+  request), which the SDK uses to bind each protocol session to its opener.
+  `CredentialSessionNamespace::principal()` derives one from the credential.
+  An empty principal is refused.
+- `SyntheticMcpServerFactory::make()` takes an optional session store. Without
+  one, the fixture follows SDK 0.10 and serves handshake-era clients without a
+  session.
+- `ToolWithSecuritySchemes` throws `Mcp\Schema\Exception\InvalidArgumentException`,
+  as the SDK's `Tool` does.
+- `OriginalShapeSchemaValidator` and `RequestArguments::nextValidationArguments()`
+  are deprecated. SDK 0.10 validates tool input in its JSON shape, so the
+  validator no longer substitutes wire arguments and behaves as
+  `LocalOnlySchemaValidator`.
+- `ValidatedCallToolHandler` validates a present null structured result, and
+  skips only an absent one.
+- CI drops the SDK 0.7 and 0.9 lanes.
+
+## 0.6.0 - 2026-11-12
 
 Schema-position correctness release (#8, #25, #28). Generated JSON may change;
 review OpenAPI snapshots and consumer assumptions before upgrading from 0.5.

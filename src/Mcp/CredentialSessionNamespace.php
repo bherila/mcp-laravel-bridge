@@ -12,6 +12,15 @@ final class CredentialSessionNamespace
         return $prefix.hash('sha256', self::identity($request, $guard)).'_';
     }
 
+    /**
+     * A stable, non-secret principal for the current credential, for the SDK's session binding.
+     * It is derived from the same identity as prefix(), and fails closed in the same way.
+     */
+    public static function principal(Request $request, string $guard = 'api'): string
+    {
+        return hash('sha256', self::identity($request, $guard));
+    }
+
     private static function identity(Request $request, string $guard): string
     {
         $bearer = $request->bearerToken();

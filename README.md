@@ -10,8 +10,8 @@ The package provides:
 - original-wire MCP argument preservation, strict reflected input schemas, and privacy-safe runtime output validation;
 - Streamable HTTP PSR/Laravel response conversion and credential-isolated session namespaces.
 - a hardened Laravel HTTP edge profile with exact Origin and independent Host
-  enforcement, bounded envelopes, private responses, and a version-aware SDK
-  middleware selection;
+  enforcement, bounded single-message envelopes (JSON-RPC batches are refused),
+  private responses, and SDK middleware selection;
 - a synthetic fixture server and assertions for application conformance tests.
 
 Applications own authorization, domain actions, response content, write-flag configuration and server instructions. Since 0.3, an application can declare each operation once in a capability registry. The package then derives the MCP tools and the availability view from that declaration; OpenAPI and routing follow in 0.4. It never exposes an operation the application did not declare.
@@ -19,11 +19,12 @@ Applications own authorization, domain actions, response content, write-flag con
 ## Installation
 
 The package supports PHP 8.3–8.5, Laravel 12/13, and the official PHP MCP SDK
-0.7/0.9. The vulnerable 0.8 line is excluded. Install it as a runtime dependency:
+0.10 (`mcp/sdk ^0.10.0`). Applications still on SDK 0.7 or 0.9 stay on bridge
+0.6; see [Upgrading to 0.7](#upgrading-to-07). Install it as a runtime dependency:
 MCP routes must continue to work after `composer install --no-dev`.
 
 ```bash
-composer require bherila/mcp-laravel-bridge:^0.5.1
+composer require bherila/mcp-laravel-bridge:^0.7.0
 ```
 
 If Composer cannot yet discover a new release through Packagist, declare the
@@ -121,9 +122,15 @@ The server factory form ensures invalid requests and OPTIONS preflights do not
 construct an authenticated server. A preconstructed `Server` remains supported
 for simple endpoints. Do not apply both integrations to the same route. With route middleware, call
 `StreamableHttpResponder::run()` using
-`SdkMiddlewareProfile::forHardenedLaravelEdge()`. SDK 0.7 receives its required
-protocol-version middleware; SDK 0.8+ lets the transport classify the modern
-lifecycle before applying its handshake-only checks.
+`SdkMiddlewareProfile::forHardenedLaravelEdge()`, which lets the transport
+classify the modern lifecycle before applying its handshake-only checks.
+
+JSON-RPC batches are refused. MCP removed batching in `2025-06-18` and SDK 0.10
+refuses a JSON array body on every protocol revision, including `2025-03-26`.
+`McpHttpSecurityMiddleware` answers a POST whose body is a JSON array with HTTP
+400 and a JSON-RPC `-32600` error (`id: null`) before the server is constructed,
+so a client that still batches gets a clean protocol error and nothing runs.
+Send each message as its own POST.
 
 Request bodies are bounded by both an early Content-Length check and the SDK's
 bounded reader. Non-streaming responses and known-length streams are bounded at
@@ -163,7 +170,7 @@ $tool = new ToolWithSecuritySchemes(
     ]],
     name: 'records.list',
     title: 'List records',
-    // Empty JSON object schemas must remain objects on SDK 0.7.
+    // Declare empty JSON object schemas as objects, not PHP lists.
     inputSchema: ['type' => 'object', 'properties' => (object) []],
     description: 'Lists authorized records.',
     annotations: $annotations,
@@ -179,24 +186,27 @@ fail closed. This metadata never authorizes an invocation: applications must
 still validate the bearer token, issuer, audience/resource, expiry, revocation,
 client, and scopes before accessing data.
 
-This adapter is needed through official `mcp/sdk` v0.8.1, whose `Tool` schema
-does not yet expose the top-level field. The bridge supports and tests both the
-v0.7 and v0.9 SDK lines. SDK 0.10 changes public namespaces and session
-behavior and requires a separate migration before it can be supported. Prefer the
-upstream SDK representation once one is released and proven compatible.
+This adapter is needed because the official SDK's `Tool` schema does not expose
+the top-level field. Prefer the upstream SDK representation once one is released
+and proven compatible. Invalid metadata throws the SDK's
+`Mcp\Schema\Exception\InvalidArgumentException`, as `Tool` itself does.
 
 Pass `null` as `StreamableHttpResponder::run()`'s middleware argument only when
 using the SDK's local-only defaults. Public Laravel routes should use the
-hardened edge profile above. With `mcp/sdk` v0.8+, do not place
+hardened edge profile above. Do not place
 `ProtocolVersionMiddleware` in a custom edge stack: the SDK applies it only
 after classifying handshake-era requests, allowing the same endpoint to serve
 the modern `2026-07-28` lifecycle.
 
 ## Schemas and safe validation
 
-`LocalOnlySchemaValidator` is the transport-independent validation seam.
-`OriginalShapeSchemaValidator` extends it while preserving JSON object/list
-distinctions from the original MCP request. Both reject non-fragment `$ref`
+`LocalOnlySchemaValidator` is the transport-independent validation seam. SDK
+0.10 validates tool input in its JSON shape, so `{}` and `[]` stay distinct
+without help. `OriginalShapeSchemaValidator` is deprecated and now behaves as
+`LocalOnlySchemaValidator`. `RequestArguments` still gives a handler the wire
+arguments of the request's tools/call, including omitted versus null and
+object versus list, which an `array` handler parameter loses. It reads no
+arguments from a batch. Both validators reject non-fragment `$ref`
 values before Opis can resolve them, and use a null upstream logger so internal
 validation errors cannot log payloads or schemas. The optional application
 logger receives metadata only.
@@ -235,11 +245,64 @@ this correction.
 
 ## Sessions
 
+SDK 0.10 serves handshake-era clients over Streamable HTTP without protocol
+sessions unless the server calls `Builder::setSession()`. Without one,
+`initialize` returns no `Mcp-Session-Id`, later requests run on an ephemeral
+session, and `GET`/`DELETE` get 405. That suits PHP-FPM, where an in-memory
+store does not survive between requests. Server-to-client requests, resource
+subscriptions and `logging/setLevel` need a session. To keep sessions, give the
+builder a shared store, such as a `Psr16SessionStore` over the application
+cache, prefixed per credential.
+
 `CredentialSessionNamespace::prefix()` hashes the current bearer/access-token
 identity. It fails closed when no credential identity is available rather than
 sharing one anonymous session namespace. Protocol sessions carry negotiation
 state only; applications must keep durable jobs and leases in their own stores
 and re-check authorization on every claim, read, download, and completion.
+
+SDK 0.10 also binds each session to the principal that opened it, and answers
+another principal's request with 404. Laravel authenticates before the SDK sees
+the request, so pass the principal to the bridge:
+
+```php
+return $endpoint->run(
+    $request,
+    fn (Request $request): Server => $servers->make($request),
+    $policy,
+    fn (Request $request): string => CredentialSessionNamespace::principal($request),
+);
+```
+
+`StreamableHttpResponder::run()` takes the same value as its `principal`
+argument. Like the server factory, the closure runs only for a request the edge
+accepts. `CredentialSessionNamespace::principal()` is a SHA-256 of the same
+identity as `prefix()`. Without a principal, sessions are bound to no principal,
+and the credential prefix is the only isolation.
+
+## Upgrading to 0.7
+
+Version 0.7 requires `mcp/sdk ^0.10.0` and drops SDK 0.7 and 0.9. Move the
+application to both at once:
+
+1. Require `bherila/mcp-laravel-bridge:^0.7.0` and `mcp/sdk:^0.10.0`, and update
+   SDK imports to the split namespaces: `Mcp\Server` becomes
+   `Mcp\Server\Server`, `Mcp\Capability\*` becomes `Mcp\Server\Capability\*`,
+   and `Mcp\Exception\*` moves to `Mcp\Server\Exception\*` (or
+   `Mcp\Schema\Exception\*`). See the SDK's 0.10 changelog for the full map.
+2. Decide on protocol sessions. To keep them, call `Builder::setSession()` with
+   a shared store (see [Sessions](#sessions)). Sessions opened before the
+   upgrade get 404, and clients open new ones.
+3. Pass a principal to `McpHttpEndpoint::run()` or
+   `StreamableHttpResponder::run()` so sessions are bound to the caller.
+4. Stop sending JSON-RPC batches. They now get HTTP 400 with `-32600`.
+5. Code catching `InvalidArgumentException` from `ToolWithSecuritySchemes`
+   catches `Mcp\Schema\Exception\InvalidArgumentException`.
+6. Tests that read `Mcp-Session-Id` from a `SyntheticMcpServerFactory` server
+   pass a store (`make(sessions: new InMemorySessionStore)`), or stop expecting one.
+
+Nested tool arguments now reach handlers as `\stdClass` for parameters that
+are untyped, `mixed`, `object` or `\stdClass`; `array` parameters still get
+arrays. Arguments that do not fit a parameter get `-32602` instead of `-32603`.
 
 ## Upgrading from 0.1
 

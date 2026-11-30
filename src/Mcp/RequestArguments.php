@@ -7,7 +7,10 @@ use Illuminate\Http\Request;
 use Mcp\Schema\Request\CallToolRequest;
 use Mcp\Server\RequestContext;
 
-/** Typed access to raw MCP argument shapes lost by associative SDK decoding. */
+/**
+ * Typed access to the raw MCP arguments of the request's one tools/call, including the
+ * omitted/null and object/list distinctions that an `array` handler parameter loses.
+ */
 class RequestArguments
 {
     /** @var array<string, array<string, mixed>> */
@@ -45,7 +48,10 @@ class RequestArguments
         return is_array($arguments) && array_key_exists($name, $arguments);
     }
 
-    /** @return array<string, mixed>|null */
+    /**
+     * @deprecated SDK 0.10 validates tool input in its JSON shape; nothing in the bridge calls this.
+     * @return array<string, mixed>|null
+     */
     public function nextValidationArguments(mixed $sdkArguments): ?array
     {
         for ($index = $this->validationCursor; $index < count($this->validationCalls); $index++) {
@@ -63,25 +69,20 @@ class RequestArguments
     /** @return array{array<string, array<string, mixed>>, list<array<string, mixed>>} */
     private function parse(string $content): array
     {
-        $decoded = Json::decodeRaw($content);
-        $messages = is_array($decoded) ? $decoded : [$decoded];
-        $calls = [];
-        $validationCalls = [];
-        foreach ($messages as $message) {
-            if (! is_object($message)
-                || ($message->method ?? null) !== 'tools/call'
-                || (! is_int($message->id ?? null) && ! is_string($message->id ?? null))
-                || ! is_object($message->params ?? null)
-                || ! is_string($message->params->name ?? null)
-                || ! is_object($message->params->arguments ?? null)) {
-                continue;
-            }
-            $arguments = Json::objectProperties($message->params->arguments);
-            $calls[$this->key($message->id, $message->params->name)] = $arguments;
-            $validationCalls[] = $arguments;
+        // A JSON-RPC batch decodes to an array, not an object. The SDK and McpHttpSecurityMiddleware
+        // refuse batches, so their entries are never read as the arguments of a call that runs.
+        $message = Json::decodeRaw($content);
+        if (! is_object($message)
+            || ($message->method ?? null) !== 'tools/call'
+            || (! is_int($message->id ?? null) && ! is_string($message->id ?? null))
+            || ! is_object($message->params ?? null)
+            || ! is_string($message->params->name ?? null)
+            || ! is_object($message->params->arguments ?? null)) {
+            return [[], []];
         }
+        $arguments = Json::objectProperties($message->params->arguments);
 
-        return [$calls, $validationCalls];
+        return [[$this->key($message->id, $message->params->name) => $arguments], [$arguments]];
     }
 
     /** @param array<string, mixed> $arguments */
