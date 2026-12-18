@@ -51,27 +51,34 @@ use Bherila\McpLaravelBridge\Http\McpHttpPolicy;
 
 $this->app->singleton(McpHttpPolicy::class, fn () => new McpHttpPolicy(
     allowedOrigins: fn (): array => config('agent_api.mcp_allowed_origins', []),
-    allowedHosts: fn (): array => array_values(array_unique([
-        McpHttpPolicy::hostFromUrl((string) config('app.url')),
-        McpHttpPolicy::hostFromUrl((string) config('bherila-auth.oauth_server.resource')),
-    ])),
+    allowedHosts: fn (): array => [McpHttpPolicy::hostFromUrl((string) config('app.url'))],
     maxRequestBodyBytes: (int) config('agent_api.mcp_max_body_bytes', 262_144),
     maxResponseBodyBytes: (int) config('agent_api.mcp_max_response_bytes', 1_048_576),
 ));
 ```
 
-Register the route in this order:
+The bridge handles MCP transport. The application selects a token validator
+and enforces account eligibility and operation permissions. Browser login alone
+does not authorize an MCP request. Keep each MCP URL distinct from the REST
+audience, even when both routes call the same handler.
+
+This example uses the [auth-laravel multi-resource preset](https://github.com/bherila/auth-laravel/blob/main/README.md#several-protected-resources-rest-and-mcp)
+with a resource named `mcp` for `/api/v1/mcp`. Declare the expected resource
+before authentication so the 401 challenge names this endpoint. Use the same
+order with a different validator if a separate service issues the tokens.
 
 ```php
 use Bherila\McpLaravelBridge\Http\McpHttpSecurityMiddleware;
+use BWH\Auth\Http\Middleware\ExpectOAuthResource;
+use Laravel\Passport\Http\Middleware\CheckToken;
 
 Route::match(['POST', 'DELETE'], '/api/v1/mcp', AgentMcpController::class)
     ->middleware([
         McpHttpSecurityMiddleware::class,
-        ExpectOAuthResource::class,
+        ExpectOAuthResource::class.':mcp',
         'auth:api',
         CheckToken::using('mcp:use'),
-        'throttle:60,1',
+        'throttle:60,1,mcp',
     ]);
 Route::options('/api/v1/mcp', AgentMcpController::class)
     ->middleware(McpHttpSecurityMiddleware::class);
