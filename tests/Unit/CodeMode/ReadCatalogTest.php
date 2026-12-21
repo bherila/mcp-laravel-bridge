@@ -93,6 +93,14 @@ final class ReadCatalogTest extends TestCase
         new ReadCatalog(fn () => new AvailabilityReport([$op], []), fn () => null, ['items.get']);
     }
 
+    public function test_failure_detail_is_valid_utf8_within_the_byte_budget(): void
+    {
+        $prefix = str_repeat('x', 4095);
+        self::assertSame($prefix, (new ReadFailure('read_failed', $prefix.'é'))->detail);
+        self::assertSame('valid', (new ReadFailure('read_failed', "valid\xff"))->detail);
+        self::assertSame(['error' => 'read_failed'], (new ReadFailure('read_failed', "\xff"))->toArray());
+    }
+
     public function test_output_contract_applies_to_nested_calls(): void
     {
         $op = self::op('get')->with(output: ['type' => 'object', 'required' => ['id']]);

@@ -26,7 +26,13 @@ final class ReadFailure extends RuntimeException
             'invalid_input', 'invalid_output', 'unknown_operation', 'read_failed', 'runner_unavailable',
             'script_failed', 'call_limit', 'time_limit', 'byte_limit', 'memory_limit',
         ], true) ? $reason : 'read_failed');
-        $this->detail = $detail === null || $detail === '' ? null : mb_strcut(mb_scrub($detail, 'UTF-8'), 0, self::DETAIL_BYTES, 'UTF-8');
+        // Cap the work before checking encoding. Ignore malformed bytes, including
+        // a partial final character, without depending on the optional mbstring extension.
+        $text = $detail === null || $detail === '' ? null : json_decode(
+            json_encode(substr($detail, 0, self::DETAIL_BYTES), JSON_INVALID_UTF8_IGNORE | JSON_THROW_ON_ERROR),
+            flags: JSON_THROW_ON_ERROR,
+        );
+        $this->detail = $text === '' ? null : $text;
     }
 
     /** @return array{error: string, detail?: string, logs?: list<string>, logs_truncated?: true} */
