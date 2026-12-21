@@ -74,6 +74,13 @@ final class HybridToolsTest extends TestCase
         self::assertSame(['error' => 'byte_limit'], $result->structuredContent);
     }
 
+    public function test_a_detail_is_dropped_before_it_breaks_the_reply_limit(): void
+    {
+        $refused = fn (int $bytes) => $this->call($this->registry(bytes: $bytes), 'call_operation', ['name' => 'item_get', 'input' => (object) ['id' => 'x']]);
+        self::assertStringContainsString('/id', $refused(4096)->structuredContent['detail']);
+        self::assertSame(['error' => 'invalid_input'], $refused(256)->structuredContent);
+    }
+
     public function test_the_sdk_can_chain_reads_while_a_write_stays_direct(): void
     {
         $node = getenv('BRIDGE_TEST_NODE');

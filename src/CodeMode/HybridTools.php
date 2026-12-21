@@ -38,7 +38,7 @@ final readonly class HybridTools
         $tools = [
             'search_operations' => [
                 'Find reads',
-                'Find available reads by query. Pass an exact name for schemas. Continue with offset equal to next_offset.',
+                'Find available reads by query. Every word must match. Pass an exact name for schemas. Continue with offset equal to next_offset.',
                 ['query' => $string, 'name' => $string, 'offset' => ['type' => 'integer', 'minimum' => 0]],
                 [],
             ],
@@ -52,7 +52,7 @@ final readonly class HybridTools
         if ($this->runner?->available()) {
             $tools['execute_code'] = [
                 'Combine reads',
-                'Run a JavaScript function expression in QuickJS. Use api.call(name, input) for reads from search_operations. Return a JSON value. Example: () => api.call("list_items", {}).length. Writes require individual tools.',
+                'Run a JavaScript function expression in QuickJS. Use api.call(name, input) for reads from search_operations. Return a JSON value. console.log lines come back too. Example: () => api.call("list_items", {}).length. Writes require individual tools.',
                 ['code' => ['type' => 'string', 'minLength' => 1, 'maxLength' => QuickJsRunner::CODE_BYTES]],
                 ['code'],
             ];
@@ -98,7 +98,11 @@ final readonly class HybridTools
 
             return $reply;
         } catch (ReadFailure $failure) {
-            return self::reply(['error' => $failure->getMessage()], true);
+            $reply = self::reply($failure->toArray(), true);
+
+            return strlen(json_encode($reply, JSON_THROW_ON_ERROR)) > $this->maxReplyBytes
+                ? self::reply(['error' => $failure->getMessage()], true)
+                : $reply;
         } catch (Throwable) {
             return self::reply(['error' => 'read_failed'], true);
         }

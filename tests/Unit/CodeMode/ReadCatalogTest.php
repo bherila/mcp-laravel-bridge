@@ -59,6 +59,7 @@ final class ReadCatalogTest extends TestCase
             self::fail();
         } catch (ReadFailure $failure) {
             self::assertSame('invalid_input', $failure->getMessage());
+            self::assertStringContainsString('/id', (string) $failure->detail);
         }
         self::assertSame(4, $catalog->call('get', (object) ['id' => 4])->id);
         $report = new AvailabilityReport([], []);
@@ -78,6 +79,8 @@ final class ReadCatalogTest extends TestCase
         $catalog = new ReadCatalog(fn () => $report, fn () => null, $report->availableIds());
         $first = $catalog->search('INVENTORY');
         self::assertCount(25, $first['operations']);
+        self::assertCount(25, $catalog->search('inventory  item')['operations'], 'Words match in any order.');
+        self::assertSame([], $catalog->search('inventory missing')['operations']);
         self::assertArrayNotHasKey('inputSchema', $first['operations'][0]);
         self::assertSame(25, $first['next_offset']);
         self::assertSame(['operations' => [['name' => 'item_26', 'title' => 'Items']], 'next_offset' => null], $catalog->search(offset: 25));

@@ -22,8 +22,9 @@ final readonly class QuickJsRunner
         private int $memoryMiB = 32,
         private int $bridgeBytes = 2097152,
         private int $outputBytes = 65536,
+        private int $logBytes = 16384,
     ) {
-        if (min($calls, $wallMs, $cpuMs, $bridgeBytes, $outputBytes) < 1 || $memoryMiB < 16 || $memoryMiB > 128) {
+        if (min($calls, $wallMs, $cpuMs, $bridgeBytes, $outputBytes, $logBytes) < 1 || $memoryMiB < 16 || $memoryMiB > 128) {
             throw new InvalidArgumentException('Use positive run limits and 16 to 128 MiB of guest memory.');
         }
     }
@@ -34,7 +35,7 @@ final readonly class QuickJsRunner
             && is_executable($this->node) && is_readable(self::SCRIPT) && function_exists('proc_open');
     }
 
-    /** @return array{result: mixed, calls: int} */
+    /** @return array{result: mixed, calls: int, logs?: list<string>, logs_truncated?: true} */
     public function run(string $code, ReadCatalog $catalog): array
     {
         if ($code === '' || strlen($code) > self::CODE_BYTES) {
@@ -58,10 +59,11 @@ final readonly class QuickJsRunner
             $line = self::encode([
                 'code' => $code, 'cpuMs' => $this->cpuMs,
                 'memoryBytes' => $this->memoryMiB * 1048576, 'outputBytes' => $this->outputBytes,
+                'logBytes' => $this->logBytes,
             ]);
             $count = $bytes = 0;
             while ($process->send($line, $deadline)) {
-                $raw = $process->receive($deadline, max(65536, $this->outputBytes) * 2 + 256);
+                $raw = $process->receive($deadline, max(65536, $this->outputBytes) * 2 + $this->logBytes + 8192);
                 if ($raw === RunnerProcess::TIMED_OUT) {
                     throw new ReadFailure('time_limit');
                 }
@@ -72,15 +74,25 @@ final readonly class QuickJsRunner
                     throw new ReadFailure('runner_unavailable');
                 }
                 $frame = json_decode($raw, false, 64, JSON_THROW_ON_ERROR);
+                $logs = is_array($frame->logs ?? null) ? array_values(array_filter($frame->logs, is_string(...))) : [];
+                $truncated = ($frame->logsTruncated ?? false) === true;
                 if (($frame->type ?? null) === 'result' && is_string($frame->json ?? null)) {
                     if (strlen($frame->json) > $this->outputBytes) {
                         throw new ReadFailure('byte_limit');
                     }
 
-                    return ['result' => json_decode($frame->json, false, 128, JSON_THROW_ON_ERROR), 'calls' => $count];
+                    return ['result' => json_decode($frame->json, false, 128, JSON_THROW_ON_ERROR), 'calls' => $count]
+                        + ($logs === [] ? [] : ['logs' => $logs])
+                        + ($truncated ? ['logs_truncated' => true] : []);
                 }
                 if (($frame->type ?? null) !== 'read' || ! is_string($frame->request ?? null)) {
-                    throw new ReadFailure(($frame->error ?? null) === 'byte_limit' ? 'byte_limit' : 'script_failed');
+                    $reason = $frame->error ?? null;
+                    throw new ReadFailure(
+                        in_array($reason, ['byte_limit', 'time_limit', 'memory_limit'], true) ? $reason : 'script_failed',
+                        is_string($frame->detail ?? null) ? $frame->detail : null,
+                        $logs,
+                        $truncated,
+                    );
                 }
                 if (++$count > $this->calls) {
                     throw new ReadFailure('call_limit');
@@ -96,7 +108,7 @@ final readonly class QuickJsRunner
                     }
                     $line = self::encode(['data' => $catalog->call($call->name, $call->input)]);
                 } catch (ReadFailure $failure) {
-                    $line = self::encode(['error' => $failure->getMessage()]);
+                    $line = self::encode($failure->toArray());
                 } catch (Throwable) {
                     $line = self::encode(['error' => 'read_failed']);
                 }

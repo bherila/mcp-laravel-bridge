@@ -49,7 +49,10 @@ $tools->register($registry);
 
 `readAs` and `$registerDirect` stand for application code. Dispatch through the same
 authorized, throttled path as an individual read. Check ownership, field visibility and
-per-operation limits there. Return the permitted JSON data. Throw on failure. Never use a
+per-operation limits there. Return the permitted JSON data. Throw on failure.
+To explain a refusal to the client, throw `new ReadFailure('read_failed', 'Not found.')`. Its
+detail reaches the client and the script, so include only what this caller may read. Any other
+exception reaches them as `read_failed` alone. Never use a
 client-supplied route, principal or method. A fresh availability report must reflect changes
 to permissions. Do not cache a catalog, registry or dispatcher across callers.
 
@@ -63,6 +66,7 @@ for the client. Authorization still runs in the application.
 
 1. Call `search_operations` with `{"query":"item"}`. Results contain up to 25 names
    and titles. Continue with `offset` set to `next_offset` until it is null.
+   Every word in the query must match.
 2. Pass `{"name":"list_items"}` to get the description and exact schemas for a match.
 3. For one read, call `call_operation` with `{"name":"list_items","input":{}}`.
    The returned data is in `result`. Inputs must be objects.
@@ -77,7 +81,9 @@ for the client. Authorization still runs in the application.
 ```
 
 `api.call` is synchronous. An async function may await the result. Return a JSON value.
-The response includes `result` and the number of attempted `calls`. Missing and denied
+The response includes `result`, the number of attempted `calls` and any `console.log` lines in
+`logs`. A failure returns an `error` code. When the cause is known it adds a `detail`, such as
+`TypeError: cannot read property 'name' of undefined (line 2)`. Missing and denied
 operations both report `unknown_operation`. A script may catch a failed read. The host
 stops a run that exhausts its call or aggregate byte budget. No script can submit or
 approve a write. Call the individual write tool separately.
@@ -99,7 +105,7 @@ Each program gets a fresh QuickJS context in a short-lived Node process. PHP sta
 it with an empty environment and a private working directory. The only application
 interface in the context is `api.call`. Default limits are 32 KiB of code, 25 attempts,
 1 second of guest execution, 10 seconds of wall time, 32 MiB of guest memory, 2 MiB
-of read traffic and 64 KiB of returned JSON. The tool reply limit defaults to 768 KiB
+of read traffic, 16 KiB of console output and 64 KiB of returned JSON. The tool reply limit defaults to 768 KiB
 including both copies of the payload. Set it below the HTTP response ceiling.
 
 Set timeouts on the underlying reads. The host checks its wall deadline between calls

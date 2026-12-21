@@ -24,6 +24,7 @@ final readonly class ReadCatalog
     /**
      * @param Closure(): AvailabilityReport $availability Evaluate for the current caller on every call.
      * @param Closure(Operation, stdClass): mixed $dispatch Run the normal authorized, throttled read and return JSON data.
+     *     Throw {@see ReadFailure} with a detail to explain a refusal to the client. Other exceptions stay private.
      * @param list<string> $reads Explicitly selected operation IDs.
      * @param list<string> $keepDirect Selected reads to also list individually.
      */
@@ -70,6 +71,7 @@ final readonly class ReadCatalog
     /** @return array{operations: list<array<string, mixed>>, next_offset: ?int} */
     public function search(string $query = '', int $offset = 0, ?string $name = null): array
     {
+        $words = preg_split('/\s+/', $query, -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $rows = [];
         $matches = 0;
         foreach ($this->current() as $operation) {
@@ -77,8 +79,10 @@ final readonly class ReadCatalog
             if ($name !== null && $wire !== $name) {
                 continue;
             }
-            if ($query !== '' && stripos($wire.' '.$operation->title.' '.$operation->description, $query) === false) {
-                continue;
+            foreach ($words as $word) {
+                if (stripos($wire.' '.$operation->id.' '.$operation->title.' '.$operation->description, $word) === false) {
+                    continue 2;
+                }
             }
             if ($matches++ < $offset) {
                 continue;
@@ -105,8 +109,12 @@ final readonly class ReadCatalog
             if ($operation->mcpName() !== $name) {
                 continue;
             }
-            if ($this->validator->validateAgainstJsonSchema($input, $this->factory->inputSchema($operation)) !== []) {
-                throw new ReadFailure('invalid_input');
+            $errors = $this->validator->validateAgainstJsonSchema($input, $this->factory->inputSchema($operation));
+            if ($errors !== []) {
+                throw new ReadFailure('invalid_input', implode(' ', array_map(
+                    static fn (array $error): string => trim($error['pointer'].' '.$error['message']),
+                    array_slice($errors, 0, 3),
+                )));
             }
             $data = ($this->dispatch)($operation, $input);
             // Validate and return the same JSON snapshot, including {} versus [].
