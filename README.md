@@ -16,6 +16,12 @@ The package provides:
 
 Applications own authorization, domain actions, response content, write-flag configuration and server instructions. Since 0.3, an application can declare each operation once in a capability registry. The package then derives the MCP tools and the availability view from that declaration; OpenAPI and routing follow in 0.4. It never exposes an operation the application did not declare.
 
+## Selective Code Mode
+
+[Keep individual tools alongside searchable reads and optional JavaScript](docs/code-mode.md).
+Applications choose which reads to group. Writes retain individual approval. Existing
+registrations require no changes, and search and single reads run on PHP alone.
+
 ## Installation
 
 The package supports PHP 8.3–8.5, Laravel 12/13, and the official PHP MCP SDK
@@ -24,7 +30,7 @@ The package supports PHP 8.3–8.5, Laravel 12/13, and the official PHP MCP SDK
 MCP routes must continue to work after `composer install --no-dev`.
 
 ```bash
-composer require bherila/mcp-laravel-bridge:^0.7.0
+composer require bherila/mcp-laravel-bridge:^0.8.0
 ```
 
 If Composer cannot yet discover a new release through Packagist, declare the

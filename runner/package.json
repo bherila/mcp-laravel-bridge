@@ -1,0 +1,13 @@
+{
+  "name": "bridge-read-runner",
+  "private": true,
+  "packageManager": "pnpm@12.11.2",
+  "scripts": {
+    "build": "esbuild source.mjs --bundle --platform=node --target=node22 --format=esm --minify --outfile=runner.mjs"
+  },
+  "devDependencies": {
+    "@jitl/quickjs-singlefile-mjs-release-sync": "0.32.0",
+    "esbuild": "0.28.1",
+    "quickjs-emscripten-core": "0.32.0"
+  }
+}

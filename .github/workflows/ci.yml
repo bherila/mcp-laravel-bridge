@@ -9,6 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  runner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Rebuild the standalone QuickJS bundle
+        working-directory: runner
+        run: |
+          npm install --global pnpm@12.11.2
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build
+          git diff --exit-code --stat HEAD -- runner.mjs
+          cmp THIRD_PARTY_NOTICES node_modules/@jitl/quickjs-singlefile-mjs-release-sync/LICENSE
+
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -38,4 +54,7 @@ jobs:
         run: composer update --with 'guzzlehttp/psr7:^3.0' --no-interaction --prefer-dist
       - name: Audit installed dependencies
         run: composer audit
-      - run: composer test
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.php == '8.3' && '22' || '24' }}
+      - run: BRIDGE_TEST_NODE="$(command -v node)" composer test
