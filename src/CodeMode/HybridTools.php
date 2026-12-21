@@ -35,18 +35,31 @@ final readonly class HybridTools
         }
 
         $string = ['type' => 'string', 'minLength' => 1, 'maxLength' => 256];
+        // Operation results and program return values may be any JSON value, including null.
+        $result = ['result' => new stdClass];
         $tools = [
             'search_operations' => [
                 'Find reads',
                 'Find available reads by query. Every word must match. Pass an exact name for schemas. Continue with offset equal to next_offset.',
                 ['query' => $string, 'name' => $string, 'offset' => ['type' => 'integer', 'minimum' => 0]],
                 [],
+                self::objectSchema([
+                    'operations' => ['type' => 'array', 'maxItems' => ReadCatalog::PAGE_SIZE, 'items' => self::objectSchema([
+                        'name' => ['type' => 'string'],
+                        'title' => ['type' => 'string'],
+                        'description' => ['type' => 'string'],
+                        'inputSchema' => ['type' => 'object'],
+                        'outputSchema' => ['type' => ['object', 'null']],
+                    ], ['name', 'title'])],
+                    'next_offset' => ['type' => ['integer', 'null'], 'minimum' => 0],
+                ], ['operations', 'next_offset']),
             ],
             'call_operation' => [
                 'Run a read',
                 'Call one read from search_operations by name with an input object. Use individual tools for writes.',
                 ['name' => $string, 'input' => ['type' => 'object']],
                 ['name'],
+                self::objectSchema($result, ['result']),
             ],
         ];
         if ($this->runner?->available()) {
@@ -55,6 +68,11 @@ final readonly class HybridTools
                 'Run a JavaScript function expression in QuickJS. Use api.call(name, input) for reads from search_operations. Return a JSON value. console.log lines come back too. Example: () => api.call("list_items", {}).length. Writes require individual tools.',
                 ['code' => ['type' => 'string', 'minLength' => 1, 'maxLength' => QuickJsRunner::CODE_BYTES]],
                 ['code'],
+                self::objectSchema($result + [
+                    'calls' => ['type' => 'integer', 'minimum' => 0],
+                    'logs' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'logs_truncated' => ['const' => true],
+                ], ['result', 'calls']),
             ];
         }
 
@@ -63,19 +81,25 @@ final readonly class HybridTools
                 throw new LogicException("A tool named [{$tool->name}] is already registered.");
             }
         }
-        foreach ($tools as $name => [$title, $description, $properties, $required]) {
+        foreach ($tools as $name => [$title, $description, $properties, $required, $outputSchema]) {
             $registry->registerTool(new ToolWithSecuritySchemes(
                 securitySchemes: $this->securitySchemes,
                 name: $name,
                 title: $title,
-                inputSchema: [
-                    'type' => 'object', 'properties' => $properties,
-                    'additionalProperties' => false, 'required' => $required,
-                ],
+                inputSchema: self::objectSchema($properties, $required),
+                outputSchema: $outputSchema,
                 description: $description,
                 annotations: new ToolAnnotations(readOnlyHint: true, destructiveHint: false),
             ), fn (RequestContext $context): CallToolResult => $this->handle($name, $context));
         }
+    }
+
+    private static function objectSchema(array $properties, array $required): array
+    {
+        return [
+            'type' => 'object', 'properties' => $properties,
+            'additionalProperties' => false, 'required' => $required,
+        ];
     }
 
     private function handle(string $name, RequestContext $context): CallToolResult

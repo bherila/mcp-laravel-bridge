@@ -15,6 +15,8 @@ use stdClass;
 /** Request-scoped. Selection uses operation IDs. Clients see only canonical MCP tool names. */
 final readonly class ReadCatalog
 {
+    public const PAGE_SIZE = 25;
+
     /** @var array<string, string> Wire name to selected operation ID at registration. */
     private array $selected;
 
@@ -87,7 +89,7 @@ final readonly class ReadCatalog
             if ($matches++ < $offset) {
                 continue;
             }
-            if (count($rows) === 25) {
+            if (count($rows) === self::PAGE_SIZE) {
                 return ['operations' => $rows, 'next_offset' => $offset + count($rows)];
             }
             $row = ['name' => $wire, 'title' => $operation->title];

@@ -11,6 +11,8 @@ use Bherila\McpLaravelBridge\Capabilities\Requirement;
 use Bherila\McpLaravelBridge\CodeMode\HybridTools;
 use Bherila\McpLaravelBridge\CodeMode\QuickJsRunner;
 use Bherila\McpLaravelBridge\CodeMode\ReadCatalog;
+use Bherila\McpLaravelBridge\Mcp\LocalOnlySchemaValidator;
+use Bherila\McpLaravelBridge\Mcp\ValidatedCallToolHandler;
 use Mcp\Schema\JsonRpc\Response;
 use Mcp\Schema\Request\CallToolRequest;
 use Mcp\Schema\Result\CallToolResult;
@@ -41,7 +43,10 @@ final class HybridToolsTest extends TestCase
 
     private function call(Registry $registry, string $name, array $args): CallToolResult
     {
-        $handler = new CallToolHandler($registry, new ReferenceHandler, new NullLogger);
+        $handler = new ValidatedCallToolHandler(
+            new CallToolHandler($registry, new ReferenceHandler, new NullLogger),
+            $registry, new LocalOnlySchemaValidator, [], new NullLogger,
+        );
         $request = (new CallToolRequest($name, $args))->withId(1);
         $response = $handler->handle($request, $this->createStub(SessionInterface::class));
         self::assertInstanceOf(Response::class, $response, json_encode($response));
@@ -67,6 +72,15 @@ final class HybridToolsTest extends TestCase
         self::assertSame('unknown_operation', $this->call($registry, 'call_operation', ['name' => 'item_save'])->structuredContent['error']);
     }
 
+    public function test_exact_discovery_returns_the_selected_schema_through_the_output_validator(): void
+    {
+        $result = $this->call($this->registry(), 'search_operations', ['name' => 'item_get']);
+        $row = $result->structuredContent['operations'][0];
+        self::assertSame('integer', $row['inputSchema']['properties']['id']['type']);
+        self::assertNull($row['outputSchema']);
+        self::assertNull($result->structuredContent['next_offset']);
+    }
+
     public function test_result_limit_accounts_for_both_copies(): void
     {
         $result = $this->call($this->registry(bytes: 350), 'call_operation', ['name' => 'item_get', 'input' => (object) ['id' => 3]]);
@@ -88,6 +102,8 @@ final class HybridToolsTest extends TestCase
             self::markTestSkipped('Set BRIDGE_TEST_NODE to run the SDK integration.');
         }
         $registry = $this->registry(new QuickJsRunner($node));
+        $logged = $this->call($registry, 'execute_code', ['code' => '() => { console.log("ok"); return null }']);
+        self::assertSame(['result' => null, 'calls' => 0, 'logs' => ['ok']], $logged->structuredContent);
         $result = $this->call($registry, 'execute_code', ['code' => <<<'JS'
             () => {
                 const item = api.call("item_get", {id: 5})
