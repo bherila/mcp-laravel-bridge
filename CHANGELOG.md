@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1 - 2026-12-21
+
+- Allow PHP 8.6 and later 8.x releases (`php: ^8.3`, was `>=8.3 <8.6`). CI now
+  tests PHP 8.6, including the psr7 v3 job.
+
 ## 0.7.0 - 2026-11-30
 
 Requires `mcp/sdk ^0.10.0` and drops SDK 0.7 and 0.9. This is a minor release:

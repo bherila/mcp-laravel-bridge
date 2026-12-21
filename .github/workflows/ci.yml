@@ -13,12 +13,12 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        php: ['8.3', '8.4', '8.5']
+        php: ['8.3', '8.4', '8.5', '8.6']
         dependencies: ['highest']
         include:
           - php: '8.3'
             dependencies: 'lowest'
-          - php: '8.5'
+          - php: '8.6'
             dependencies: 'psr7-v3'
     steps:
       - uses: actions/checkout@v6
