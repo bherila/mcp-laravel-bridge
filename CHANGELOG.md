@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in read discovery, single reads and a bundled QuickJS runner. Applications
+  can keep selected reads listed individually alongside all direct write tools.
+
 ## 0.7.1 - 2026-12-21
 
 - Allow PHP 8.6 and later 8.x releases (`php: ^8.3`, was `>=8.3 <8.6`). CI now
