@@ -1,9 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 - 2026-12-21
+
+Additive: existing registrations are unchanged until an application opts in.
 
 - Add opt-in read discovery, single reads and a bundled QuickJS runner. Applications
-  can keep selected reads listed individually alongside all direct write tools.
+  can keep selected reads listed individually alongside all direct write tools. See
+  [the integration guide](docs/code-mode.md).
+- A failed script reports what went wrong and on which line, and `console.log` output
+  returns with the result or the failure. Both are bounded.
+- A dispatcher can explain a refusal with `ReadFailure`. Every other exception still
+  reaches the client as `read_failed`.
 
 ## 0.7.1 - 2026-12-21
 
