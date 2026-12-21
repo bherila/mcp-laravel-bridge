@@ -12,8 +12,8 @@ jobs:
   runner:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Rebuild the standalone QuickJS bundle
@@ -37,7 +37,7 @@ jobs:
           - php: '8.6'
             dependencies: 'psr7-v3'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -54,7 +54,7 @@ jobs:
         run: composer update --with 'guzzlehttp/psr7:^3.0' --no-interaction --prefer-dist
       - name: Audit installed dependencies
         run: composer audit
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.php == '8.3' && '22' || '24' }}
       - run: BRIDGE_TEST_NODE="$(command -v node)" composer test
